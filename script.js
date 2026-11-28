@@ -821,9 +821,30 @@ function bloquearBotonActual(texto = "PROCESANDO...") {
     };
 }
 
+function esLimiteTemporalAuth(error) {
+    const codigo = String(error?.code || "").toLowerCase();
+    const mensaje = String(error?.message || error || "").toLowerCase();
+    // Un 429 genérico también puede venir de Firestore. Solo clasificar como límite
+    // de Authentication los códigos y mensajes propios del proveedor Auth.
+    return codigo === "auth/too-many-requests"
+        || codigo === "auth/too_many_attempts_try_later"
+        || /too_many_attempts_try_later|auth\/too-many-requests/.test(mensaje);
+}
+
+function esLimiteFirestore(error) {
+    const codigo = String(error?.code || "").toLowerCase();
+    const mensaje = String(error?.message || error || "").toLowerCase();
+    const estado = Number(error?.status ?? error?.customData?.httpStatus ?? error?.customData?.status);
+    return codigo.includes("resource-exhausted")
+        || codigo === "8"
+        || estado === 429
+        || /resource_exhausted|quota exceeded|quota.*exceeded|http\s*429|status\s*429/.test(mensaje);
+}
+
 function obtenerMensajeError(error) {
     const codigo = String(error?.code || "").toLowerCase();
 
+    if(esLimiteTemporalAuth(error)) return "Firebase limitó temporalmente las solicitudes desde esta conexión. Espera antes de volver a intentarlo.";
     if(codigo.includes("permission-denied")) return "No tienes permisos para realizar esta acción.";
     if(codigo.includes("unavailable") || codigo.includes("network-request-failed")) return "No hay conexión con Firebase. Revisa tu internet.";
     if(codigo.includes("unauthenticated") || codigo.includes("user-token-expired") || codigo.includes("id-token-expired")) return "Tu sesión venció. Cierra sesión e ingresa nuevamente.";
@@ -3233,6 +3254,10 @@ function showSection(id) {
     }
     if(id === 'resumen' && puedeGestionarPagosActual()) listenPagosPendientes();
     else detenerEscuchadoresPagosAdministracion();
+    if(auth.currentUser && currentUserData) {
+        sincronizarEscuchadorIdentidadesEventos();
+        renderComunicados();
+    }
 }
 
 async function registrarConCodigo() {
@@ -3283,7 +3308,13 @@ async function registrarConCodigo() {
         }));
         detalleAlta = "";
     } catch(err) {
-        if(esErrorRedAcceso(err)) mensaje = etapa === "cuenta"
+        if(esLimiteTemporalAuth(err)) mensaje = etapa === "cuenta"
+            ? "Firebase pausó temporalmente la creación de cuentas desde esta conexión (429). Espera antes de volver a intentar y evita repetir el registro. No es un error de las reglas de Firestore. Si necesitas muchas altas hoy, el administrador puede programar un aumento temporal del límite en Firebase Authentication."
+            : "Firebase limitó temporalmente las solicitudes desde esta conexión (429). Espera antes de volver a intentarlo.";
+        else if(esLimiteFirestore(err)) mensaje = etapa === "perfil"
+            ? "La cuenta de acceso pudo crearse, pero Firestore no pudo guardar el perfil porque el proyecto alcanzó un límite temporal o diario. No vuelvas a crear la cuenta: ingresa con el mismo correo y completa el registro cuando se restablezca el servicio."
+            : "Firestore alcanzó un límite temporal o diario del proyecto. No se creó una cuenta nueva; espera a que se restablezca el servicio y vuelve a intentarlo.";
+        else if(esErrorRedAcceso(err)) mensaje = etapa === "cuenta"
             ? "No pudimos confirmar si la cuenta se creó. Comprueba internet e intenta ingresar con este mismo correo."
             : "No pudimos confirmar el registro. Comprueba tu conexión y reintenta con el mismo correo.";
         else if(String(err?.code || "").includes("permission-denied")) mensaje = etapa === "perfil"
@@ -3513,7 +3544,8 @@ function puedeGestionarComunicadosActual() {
 }
 
 function sincronizarEscuchadorIdentidadesEventos() {
-    if(puedeGestionarComunicadosActual() && !unsubscribeIdentidadesEventos) {
+    const eventosAbiertos = document.getElementById("sec-eventos")?.style.display === "block";
+    if(puedeGestionarComunicadosActual() && eventosAbiertos && !unsubscribeIdentidadesEventos) {
         unsubscribeIdentidadesEventos = db.collection("usuarios_identificadores").onSnapshot(snap => {
             emailsPorUidEventos = new Map();
             snap.forEach(doc => {
@@ -3525,10 +3557,10 @@ function sincronizarEscuchadorIdentidadesEventos() {
             console.warn("No se pudieron cargar las identidades de respuestas a eventos", error.code);
             if(!errorIdentidadesEventosNotificado && error.code === "permission-denied") {
                 errorIdentidadesEventosNotificado = true;
-                notify("Publica las reglas Firebase v3.16.3 para consultar los nombres de las personas.");
+                notify("Publica las reglas Firebase v3.16.5 para consultar los nombres de las personas.");
             }
         });
-    } else if(!puedeGestionarComunicadosActual() && unsubscribeIdentidadesEventos) {
+    } else if((!puedeGestionarComunicadosActual() || !eventosAbiertos) && unsubscribeIdentidadesEventos) {
         unsubscribeIdentidadesEventos();
         unsubscribeIdentidadesEventos = null;
         emailsPorUidEventos = new Map();
@@ -3646,10 +3678,16 @@ function detenerMetricasComunicados() {
 function escucharMetricasComunicado(id) {
     if(!auth.currentUser || unsubscribeMetricasComunicados.has(id)) return;
     const uid = auth.currentUser.uid;
-    const cancelar = db.collection("comunicados").doc(id).collection("respuestas").onSnapshot(snapshot => {
-        const mostrarIdentidades = puedeGestionarComunicadosActual();
+    const mostrarIdentidades = puedeGestionarComunicadosActual();
+    const respuestasRef = db.collection("comunicados").doc(id).collection("respuestas");
+    const actualizarMetricas = snapshot => {
         const metricas = { vistos:0, asisten:0, noAsisten:0, miRespuesta:"", vistosIds:[], asistenIds:[], noAsistenIds:[], cargado:true };
-        snapshot.forEach(documento => {
+        // El personal solo necesita su respuesta individual. Descargar todas las
+        // respuestas de cada evento multiplicaba las lecturas por cada usuario.
+        const documentos = mostrarIdentidades
+            ? snapshot.docs
+            : snapshot.exists ? [{ id:uid, data:() => snapshot.data() }] : [];
+        documentos.forEach(documento => {
             const respuesta = documento.data() || {};
             if(respuesta.visto === true) {
                 metricas.vistos++;
@@ -3667,7 +3705,8 @@ function escucharMetricasComunicado(id) {
         });
         metricasComunicados.set(id, metricas);
         renderComunicados();
-    }, error => {
+    };
+    const manejarErrorMetricas = error => {
         metricasComunicados.set(id, { vistos:0, asisten:0, noAsisten:0, miRespuesta:"", vistosIds:[], asistenIds:[], noAsistenIds:[], cargado:true });
         renderComunicados();
         console.warn("No se pudieron cargar las métricas del comunicado", id, error.code);
@@ -3675,12 +3714,18 @@ function escucharMetricasComunicado(id) {
             errorMetricasComunicadosNotificado = true;
             notify("Publica las reglas incluidas en esta versión para activar vistas y asistencias.");
         }
-    });
+    };
+    const cancelar = mostrarIdentidades
+        ? respuestasRef.onSnapshot(actualizarMetricas, manejarErrorMetricas)
+        : respuestasRef.doc(uid).onSnapshot(actualizarMetricas, manejarErrorMetricas);
     unsubscribeMetricasComunicados.set(id, cancelar);
 }
 
 function sincronizarMetricasComunicados(comunicadosVisibles) {
-    const ids = new Set(comunicadosVisibles.map(comunicado => comunicado.id));
+    const eventosAbiertos = document.getElementById("sec-eventos")?.style.display === "block";
+    const ids = new Set(eventosAbiertos
+        ? comunicadosVisibles.filter(comunicado => normalizarTipoComunicado(comunicado) === "evento").map(comunicado => comunicado.id)
+        : []);
     unsubscribeMetricasComunicados.forEach((cancelar, id) => {
         if(ids.has(id)) return;
         cancelar();
@@ -3948,8 +3993,8 @@ function renderComunicados() {
         const contadorVisualizaciones = mostrarContadorVisualizaciones
             ? `<span class="com-view-counter" title="${metricas.vistos} visualizaciones" aria-label="${metricas.vistos} visualizaciones"><i class="fa-regular fa-eye" aria-hidden="true"></i><strong>${metricas.vistos}</strong></span>`
             : "";
-        const estadisticas = esEvento ? `<div class="com-stats is-attendance ${esVistaGestionEventos ? "is-overview" : ""}" aria-label="Estadísticas del evento">
-            ${esVistaGestionEventos ? `<span class="com-stat"><i class="fa-regular fa-eye"></i><strong>${metricas.vistos}</strong><small>Vieron</small></span>` : ""}
+        const estadisticas = esEvento && esVistaGestionEventos ? `<div class="com-stats is-attendance is-overview" aria-label="Estadísticas del evento">
+            <span class="com-stat"><i class="fa-regular fa-eye"></i><strong>${metricas.vistos}</strong><small>Vieron</small></span>
             <span class="com-stat"><i class="fa-solid fa-user-check"></i><strong>${metricas.asisten}</strong><small>Asisten</small></span>
             <span class="com-stat"><i class="fa-solid fa-user-xmark"></i><strong>${metricas.noAsisten}</strong><small>No asisten</small></span>
         </div>` : "";
