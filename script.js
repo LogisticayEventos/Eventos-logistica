@@ -453,11 +453,18 @@ function crearDatosConsultaBoleta(boleta = {}, boletaId = "", permitirFechaServi
     const comprador = String(boleta.c || boleta.comprador || "").trim();
     const whatsapp = normalizarWhatsappConsulta(boleta.t || boleta.whatsapp || boleta.telefono);
     const recreador = String(boleta.recreador || "").trim();
-    const vendedorWhatsapp = normalizarWhatsappConsulta(
-        boleta.vendedorWhatsapp
-        || (auth.currentUser?.email === boleta.vendedor ? currentUserData?.tel : "")
-        || allUsers.find(usuario => usuario.id === boleta.vendedor)?.tel
-    );
+    // La regla de consulta comprueba este valor contra el teléfono original del perfil.
+    // No se debe normalizar un teléfono con formato (+57, espacios, guiones), porque
+    // eso cambia el valor y Firebase rechaza la transacción completa de venta.
+    let telefonoVendedor = boleta.vendedorWhatsapp;
+    if(telefonoVendedor === undefined || telefonoVendedor === null) {
+        const esVendedorActual = normalizarEmailCuenta(auth.currentUser?.email) === normalizarEmailCuenta(boleta.vendedor);
+        telefonoVendedor = esVendedorActual
+            ? currentUserData?.tel
+            : allUsers.find(usuario => normalizarEmailCuenta(usuario.id) === normalizarEmailCuenta(boleta.vendedor))?.tel;
+    }
+    telefonoVendedor = typeof telefonoVendedor === "string" ? telefonoVendedor.trim() : "";
+    const vendedorWhatsapp = /^\d{10}$/.test(telefonoVendedor) ? telefonoVendedor : "";
     const equipo = String(boleta.equipo || boleta.color || "").trim();
     const fechaConvertida = convertirFechaFirestore(boleta.creado);
     const creado = fechaConvertida || (permitirFechaServidor ? boleta.creado : null);
@@ -3279,9 +3286,9 @@ async function registrarConCodigo() {
         if(esErrorRedAcceso(err)) mensaje = etapa === "cuenta"
             ? "No pudimos confirmar si la cuenta se creó. Comprueba internet e intenta ingresar con este mismo correo."
             : "No pudimos confirmar el registro. Comprueba tu conexión y reintenta con el mismo correo.";
-        else if(err.code === "permission-denied") mensaje = etapa === "perfil"
-            ? "No se autorizó el registro. Revisa con tu coordinador que el código esté activo y escrito igual, incluidas las mayúsculas. Si es correcto, avisa al administrador."
-            : "No se pudo consultar la lista de equipos. Reintenta o avisa al administrador.";
+        else if(String(err?.code || "").includes("permission-denied")) mensaje = etapa === "perfil"
+            ? "Firebase rechazó el perfil. Confirma que estén publicadas las reglas compatibles con v3.16.2 o posterior y que el código de invitación siga activo y esté escrito exactamente igual."
+            : "Firebase no permitió consultar los equipos. Confirma que estén publicadas las reglas compatibles con v3.16.2 o posterior y vuelve a intentarlo.";
         else if(err.code === "auth/email-already-in-use") {
             campo("login-email").value = correo;
             toggleAuth("login");
@@ -3518,7 +3525,7 @@ function sincronizarEscuchadorIdentidadesEventos() {
             console.warn("No se pudieron cargar las identidades de respuestas a eventos", error.code);
             if(!errorIdentidadesEventosNotificado && error.code === "permission-denied") {
                 errorIdentidadesEventosNotificado = true;
-                notify("Publica las reglas Firebase v3.16.2 para consultar los nombres de las personas.");
+                notify("Publica las reglas Firebase v3.16.3 para consultar los nombres de las personas.");
             }
         });
     } else if(!puedeGestionarComunicadosActual() && unsubscribeIdentidadesEventos) {
@@ -4629,7 +4636,13 @@ async function inscribirBoleta() {
         document.getElementById('ins-rec-nom').value = ""; document.getElementById('ins-n-boleta').value = ""; document.getElementById('ins-com-nom').value = ""; document.getElementById('ins-com-tel').value = "";
         notify("✅ Registrada");
     } catch(error) {
-        manejarError(error, "No se pudo registrar la venta");
+        if(String(error?.code || "").includes("permission-denied")) {
+            notify("❌ Firebase rechazó la venta. Verifica que estén publicadas las reglas compatibles con v3.16.2 o posterior y vuelve a intentarlo; la boleta no se registró.");
+        } else if(/Ya existe una venta con esa boleta y WhatsApp/.test(String(error?.message || ""))) {
+            notify(`⚠️ ${error.message}`);
+        } else {
+            manejarError(error, "No se pudo registrar la venta");
+        }
     } finally {
         ventaEnCurso = false;
         liberarBoton();
