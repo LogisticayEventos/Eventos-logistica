@@ -843,12 +843,16 @@ function esLimiteFirestore(error) {
 
 function obtenerMensajeError(error) {
     const codigo = String(error?.code || "").toLowerCase();
+    const mensaje = String(error?.message || "").toLowerCase();
 
     if(esLimiteTemporalAuth(error)) return "Firebase limitó temporalmente las solicitudes desde esta conexión. Espera antes de volver a intentarlo.";
+    if(codigo.includes("resource-exhausted")) return "Firestore alcanzó un límite de recursos. El administrador debe revisar Firestore → Uso.";
     if(codigo.includes("permission-denied")) return "No tienes permisos para realizar esta acción.";
     if(codigo.includes("unavailable") || codigo.includes("network-request-failed")) return "No hay conexión con Firebase. Revisa tu internet.";
     if(codigo.includes("unauthenticated") || codigo.includes("user-token-expired") || codigo.includes("id-token-expired")) return "Tu sesión venció. Cierra sesión e ingresa nuevamente.";
-    if(codigo.includes("wrong-password") || codigo.includes("user-not-found") || codigo.includes("invalid-credential") || codigo.includes("invalid-login-credentials")) return "Correo o contraseña incorrectos.";
+    if(codigo.includes("wrong-password") || codigo.includes("user-not-found") || codigo.includes("invalid-credential") || codigo.includes("invalid-login-credentials") || /invalid_login_credentials|invalid_password|email_not_found/.test(mensaje)) return "Correo o contraseña incorrectos.";
+    if(/api_key_invalid|api key not valid/.test(mensaje)) return "Firebase rechazó la configuración del sitio. Avisa al administrador (clave de API).";
+    if(/requests from referer.*blocked|referer.*blocked|referer.*not allowed/.test(mensaje)) return "Firebase bloqueó el dominio de esta página. Avisa al administrador para revisar la restricción de la clave de API.";
     if(codigo.includes("invalid-email")) return "El correo electrónico no es válido.";
     if(codigo.includes("email-already-in-use")) return "Este correo ya está registrado.";
     if(codigo.includes("weak-password")) return "La contraseña debe tener al menos 6 caracteres.";
@@ -857,7 +861,9 @@ function obtenerMensajeError(error) {
     if(codigo.includes("password-does-not-meet-requirements")) return "Esta contraseña no cumple los requisitos de tu cuenta. Prueba con una más larga que combine mayúsculas, minúsculas, números y un símbolo.";
     if(codigo.includes("user-disabled")) return "Esta cuenta está deshabilitada. Contacta al administrador.";
     if(codigo.includes("operation-not-allowed") || codigo.includes("unauthorized-domain")) return "El acceso por correo no está habilitado en este sitio. Avisa al administrador.";
-    if(codigo.includes("auth/")) return "No se pudo completar la solicitud. Vuelve a intentarlo.";
+    if(codigo === "auth/invalid-api-key" || codigo === "auth/app-not-authorized" || codigo === "auth/requests-from-referer-null-are-blocked")
+        return "El acceso de este sitio no está autorizado en Firebase. Avisa al administrador (" + codigo + ").";
+    if(codigo.startsWith("auth/")) return "Firebase no pudo completar el acceso (" + codigo + "). Si se repite, comparte este código con el administrador.";
     return String(error?.message || "Ocurrió un error inesperado en el servidor.");
 }
 
@@ -1213,7 +1219,9 @@ function mostrarPuertaPerfil() {
     const espera = estadoPerfil === "espera";
     document.getElementById("estado-perfil-titulo").textContent = espera ? "Abriendo tu cuenta" : "No se pudo verificar tu perfil";
     document.getElementById("estado-perfil-texto").textContent = espera ? "Estamos comprobando tu registro."
-        : estadoPerfil === "permiso" ? "Tu sesión está abierta, pero no se pudo leer tu perfil. Reintenta. Si se repite, avisa al administrador."
+        : estadoPerfil === "cuota" ? "Tu sesión está abierta. Firestore alcanzó un límite de recursos; avisa al administrador y reintenta más tarde."
+        : estadoPerfil === "permiso" ? "Tu sesión está abierta, pero Firebase rechazó la lectura del perfil (permission-denied). Avisa al administrador."
+        : estadoPerfil === "interfaz" ? "Tu sesión está abierta, pero la página no pudo mostrar el perfil. Recarga la página y avisa al administrador si se repite."
         : "Comprueba tu conexión y reintenta con la misma cuenta.";
     document.getElementById("estado-perfil-reintentar").hidden = espera;
 }
@@ -2853,6 +2861,7 @@ function loadUser() {
     const usuarioRef = db.collection("usuarios").doc(email);
     unsubscribeUsuarioActual = usuarioRef.onSnapshot({ includeMetadataChanges:true }, doc => {
         if(!vigente()) return;
+        try {
         // Un resultado de caché vacío no demuestra que falte el perfil. Tampoco abrir datos privados
         // desde un perfil no confirmado o una escritura local aún no aceptada por el servidor.
         if(doc.metadata.fromCache || doc.metadata.hasPendingWrites) return;
@@ -2900,7 +2909,8 @@ function loadUser() {
         actualizarPanelBoletaVirtualUsuario();
         listenEquipos();
 
-        if(ultimoIngresoActualizadoEmail !== email) {
+        const ultimoIngresoMs = convertirFechaFirestore(d.lastLogin)?.getTime() || 0;
+        if(ultimoIngresoActualizadoEmail !== email && Date.now() - ultimoIngresoMs > 60 * 60 * 1000) {
             ultimoIngresoActualizadoEmail = email;
             usuarioRef.update({ lastLogin: fechaServidor() }).catch(error => {
                 if(vigente()) manejarError(error, "No se pudo actualizar la hora de conexión");
@@ -2917,7 +2927,7 @@ function loadUser() {
         document.getElementById('p-full-name').innerText = nombreCompleto.toUpperCase();
         document.getElementById('p-rango-view').innerText = rango.toUpperCase();
         document.getElementById('p-initials').innerText = nombre ? nombre[0].toUpperCase() : "S";
-        document.getElementById('p-equipo-view').innerText = (d.color || "---").toUpperCase();
+        document.getElementById('p-equipo-view').innerText = String(d.color || "---").toUpperCase();
         document.getElementById('p-doc-view').innerText = d.doc || "---";
         document.getElementById('p-tel-view').innerText = d.tel || "---";
         document.getElementById('p-nac-view').innerText = d.nacimiento || "---";
@@ -2974,11 +2984,8 @@ function loadUser() {
             cargarFormularioConfiguracionPagos();
             renderAdministradorEquipos();
             renderAdministradorBoletasVirtuales();
-            if(configuracionBoletasVirtuales.indiceVersion < 1) {
-                sincronizarIndiceCatalogoBoletasVirtuales().catch(error => {
-                    manejarError(error, "No se pudo preparar el catálogo para la entrega aleatoria");
-                });
-            }
+            // El catálogo se comprueba al abrir Administración. No recorrer usuarios
+            // e imágenes durante el ingreso, antes de recibir la configuración real.
         }
 
         const panelPagos = document.getElementById('admin-pagos-list')?.closest('.admin-card');
@@ -3031,13 +3038,26 @@ function loadUser() {
             }
             sesionIniciada = true;
         }
+        } catch(error) {
+            console.error("No se pudo preparar la interfaz del perfil", error);
+            clearTimeout(temporizadorPerfil);
+            detenerEscuchadoresPrivados(true);
+            currentUserData = null;
+            sesionIniciada = false;
+            estadoPerfil = "interfaz";
+            mostrarPuertaPerfil();
+        }
     }, error => {
         if(!vigente()) return;
         clearTimeout(temporizadorPerfil);
+        if(unsubscribeUsuarioActual) unsubscribeUsuarioActual();
+        unsubscribeUsuarioActual = null;
+        console.warn("No se pudo leer el perfil", error.code || "unknown");
         if(currentUserData) detenerEscuchadoresPrivados(true);
         currentUserData = null;
         sesionIniciada = false;
-        estadoPerfil = error.code === "permission-denied" ? "permiso" : "red";
+        estadoPerfil = error.code === "permission-denied" ? "permiso"
+            : esLimiteFirestore(error) ? "cuota" : "red";
         actualizarAccesosEquipoVerde();
         mostrarPuertaPerfil();
     });

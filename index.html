@@ -30,37 +30,41 @@
         })();
     </script>
     <script>
+        // Detecta recursos críticos que no cargaron antes de iniciar la aplicación.
         (() => {
-            const usarRecursosLocales = /Android/i.test(navigator.userAgent) && location.protocol === "file:";
-            const scripts = usarRecursosLocales
-                ? [
-                    "vendor/firebase/firebase-app.js",
-                    "vendor/firebase/firebase-auth.js",
-                    "vendor/firebase/firebase-firestore.js"
-                ]
-                : [
-                    "https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js",
-                    "https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js",
-                    "https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"
-                ];
-
-            const estilos = usarRecursosLocales
-                ? [
-                    "vendor/plus-jakarta-sans/latin-400.css",
-                    "vendor/plus-jakarta-sans/latin-700.css",
-                    "vendor/plus-jakarta-sans/latin-800.css",
-                    "vendor/fontawesome/css/all.min.css"
-                ]
-                : [
-                    "https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;700;800&display=swap",
-                    "https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"
-                ];
-
-            scripts.forEach(src => document.write(`<script defer src="${src}"><\/script>`));
-            estilos.forEach(href => document.write(`<link rel="stylesheet" href="${href}">`));
+            let fallo = false;
+            function mostrarError() {
+                if(!document.body || document.getElementById("error-recursos")) return;
+                const aviso = document.createElement("div");
+                aviso.id = "error-recursos";
+                aviso.setAttribute("role", "alert");
+                aviso.style.cssText = "position:fixed;inset:auto 12px 12px;z-index:99999;background:#fff;color:#172033;padding:16px;border:2px solid #b91c1c;border-radius:12px;font:16px system-ui;box-shadow:0 4px 20px #0003";
+                aviso.textContent = "No se pudieron cargar los recursos de la página. Recarga e informa al administrador si continúa. ";
+                const boton = document.createElement("button");
+                boton.type = "button";
+                boton.textContent = "Recargar";
+                boton.onclick = () => location.reload();
+                aviso.appendChild(boton);
+                document.body.appendChild(aviso);
+            }
+            window.addEventListener("error", evento => {
+                const src = (evento.target && evento.target.src) || evento.filename;
+                if(src && /(?:vendor\/firebase\/|script\.js)/.test(src)) {
+                    fallo = true;
+                    mostrarError();
+                }
+            }, true);
+            window.addEventListener("DOMContentLoaded", () => {
+                if(fallo || !window.firebase || !window.firebase.auth || !window.firebase.firestore) mostrarError();
+            });
         })();
     </script>
-    <link rel="stylesheet" href="style.css?v=3.16.5">
+    <script defer src="vendor/firebase/firebase-app.js"></script>
+    <script defer src="vendor/firebase/firebase-auth.js"></script>
+    <script defer src="vendor/firebase/firebase-firestore.js"></script>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;700;800&display=swap">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="style.css?v=3.16.6">
 </head>
 <body>
     <div id="toast-container"></div>
@@ -1129,6 +1133,6 @@
             document.addEventListener("DOMContentLoaded", comprobar, { once:true });
         })();
     </script>
-    <script defer src="script.js?v=3.16.5"></script>
+    <script defer src="script.js?v=3.16.6"></script>
 </body>
 </html>
