@@ -1091,6 +1091,7 @@ function detenerEscuchadoresPrivados(conservarPerfil = false) {
     if(unsubscribeConfiguracionPagos) unsubscribeConfiguracionPagos();
     if(unsubscribeConfiguracionBoletasVirtuales) unsubscribeConfiguracionBoletasVirtuales();
 
+    detenerAvisoImagen();
     detenerCicloAnunciosFlotantes();
     detenerCatalogoBoletasVirtuales();
 
@@ -2946,6 +2947,7 @@ function loadUser() {
 
         if(!esRecreador) listenInviteCode();
         listenAnuncioFlotante();
+        listenAvisoImagen();
 
         if(esCGeneral || esAdmin) {
             const seccionResumen = document.getElementById('sec-resumen');
@@ -2965,15 +2967,16 @@ function loadUser() {
 
         prepararSeccionResumen();
 
-        document.getElementById('nav-boletas-ins').style.display = esRecreador ? 'block' : 'none';
+        document.getElementById('btn-abrir-venta').hidden = !esRecreador;
         document.getElementById('nav-resumen').style.display = esRecreador ? 'none' : 'block';
         document.getElementById('nav-usuarios-adm').style.display = (!esRecreador) ? 'block' : 'none';
         
         const panelEntregadas = document.getElementById('panel-boletas-entregadas');
-        if (panelEntregadas) panelEntregadas.style.display = esRecreador ? 'block' : 'none';
+        if (panelEntregadas) panelEntregadas.style.display = esRecreador ? 'grid' : 'none';
 
         const navAdmin = document.getElementById('nav-administracion');
         navAdmin.style.display = esAdmin ? 'block' : 'none';
+        document.getElementById('nav-atajos').style.display = esAdmin ? 'block' : 'none';
         document.getElementById('admin-edit-panel-code').style.display = esAdmin ? 'block' : 'none';
         document.getElementById('admin-delete-staff-code-panel').style.display = esAdmin ? 'block' : 'none';
         document.getElementById('global-code-filter').style.display = esRecreador ? 'none' : 'block';
@@ -3005,10 +3008,8 @@ function loadUser() {
         if (faltanDatos) {
             formEdit.style.display = 'flex';
             document.querySelectorAll('.nav-item').forEach(btn => {
-                if (btn.id !== 'nav-perfil') {
-                    btn.style.pointerEvents = 'none';
-                    btn.style.opacity = '0.3';
-                }
+                btn.style.pointerEvents = 'none';
+                btn.style.opacity = '0.3';
             });
             showSection('perfil');
             if (!sesionIniciada) notify("⚠️ Completa tu perfil para acceder al sistema");
@@ -3200,6 +3201,89 @@ function inicializarSeccionesAdminPlegables() {
     });
 }
 
+// Los atajos apuntan a las tarjetas originales y se guardan por cuenta en este dispositivo.
+let atajosAdminMemoria = new Set();
+let atajosAdminCuenta = "";
+
+function claveAtajosAdmin() {
+    return "logistica-admin-atajos-v1:" + (auth.currentUser?.uid || "");
+}
+
+function tarjetasParaAtajosAdmin() {
+    return [...document.querySelectorAll("#sec-administracion .grid-admin > .admin-card[id]")]
+        .filter(tarjeta => tarjeta.style.display !== "none" && !tarjeta.hidden)
+        .map(tarjeta => ({
+            id: tarjeta.id,
+            nombre: tarjeta.id === "admin-aviso-imagen" ? "Avisos con imagen"
+                : (tarjeta.querySelector(".admin-collapsible-title")?.textContent.trim() || tarjeta.id)
+        }));
+}
+
+// Las tarjetas se trasladan sin duplicar sus formularios y se devuelven al salir.
+const tarjetasAtajosTrasladadas = [];
+
+function restaurarTarjetasAtajos() {
+    tarjetasAtajosTrasladadas.forEach(({tarjeta, lugar}) => {
+        if(lugar.parentNode) lugar.replaceWith(tarjeta);
+    });
+    tarjetasAtajosTrasladadas.length = 0;
+    document.getElementById("atajos-herramientas")?.replaceChildren();
+}
+
+function cargarPreferenciasAtajos() {
+    if(!auth.currentUser) return;
+    const clave = claveAtajosAdmin();
+    if(atajosAdminCuenta === clave) return;
+    atajosAdminCuenta = clave;
+    try {
+        const guardados = JSON.parse(localStorage.getItem(clave) || "[]");
+        atajosAdminMemoria = new Set(Array.isArray(guardados) ? guardados.filter(x => typeof x === "string") : []);
+    } catch(error) { atajosAdminMemoria = new Set(); }
+}
+
+function mostrarTarjetasAtajos() {
+    const destino = document.getElementById("atajos-herramientas");
+    if(!destino || !esAdministradorActual() || !auth.currentUser) return;
+    cargarPreferenciasAtajos();
+    inicializarSeccionesAdminPlegables();
+    const tarjetas = tarjetasParaAtajosAdmin().filter(t => atajosAdminMemoria.has(t.id));
+    if(!tarjetas.length) {
+        const ayuda = document.createElement("p");
+        ayuda.textContent = "No tienes atajos seleccionados. Agrégalos desde Administración.";
+        destino.append(ayuda);
+        return;
+    }
+    tarjetas.forEach(({id}) => {
+        const tarjeta = document.getElementById(id);
+        if(!tarjeta) return;
+        const lugar = document.createComment("ubicación de " + id);
+        tarjeta.replaceWith(lugar);
+        tarjetasAtajosTrasladadas.push({tarjeta, lugar});
+        destino.append(tarjeta);
+    });
+}
+
+function renderAtajosAdmin() {
+    if(!esAdministradorActual() || !auth.currentUser) return;
+    const opciones = document.getElementById("admin-atajos-opciones");
+    if(!opciones) return;
+    cargarPreferenciasAtajos();
+    opciones.replaceChildren();
+    tarjetasParaAtajosAdmin().forEach(t => {
+        const etiqueta = document.createElement("label");
+        const casilla = document.createElement("input");
+        casilla.type = "checkbox";
+        casilla.checked = atajosAdminMemoria.has(t.id);
+        casilla.onchange = () => {
+            if(casilla.checked) atajosAdminMemoria.add(t.id);
+            else atajosAdminMemoria.delete(t.id);
+            try { localStorage.setItem(claveAtajosAdmin(), JSON.stringify([...atajosAdminMemoria])); } catch(error) {}
+        };
+        etiqueta.append(casilla, document.createTextNode(t.nombre));
+        opciones.append(etiqueta);
+    });
+}
+
 function tipoComunicadoDeSeccion(id) {
     return id === "eventos" ? "evento" : "anuncio";
 }
@@ -3247,9 +3331,14 @@ function prepararEditorComunicadoParaSeccion(id) {
 }
 
 function showSection(id) {
+    restaurarTarjetasAtajos();
     const rango = obtenerRangoActual();
-    if(rango === 'Recreador' && (id === 'resumen' || id === 'administracion')) id = 'boletas-ins';
-    if(rango !== 'Recreador' && id === 'boletas-ins') id = 'resumen';
+    // Perfil solo se abre para completar datos obligatorios durante el ingreso.
+    if(id === 'perfil' && !currentUserData) return;
+    if(id === 'perfil' && currentUserData.doc && currentUserData.tel && currentUserData.nacimiento) id = 'comunicados';
+    if(id === 'boletas-ins') id = 'boletas-list';
+    if(id === 'atajos' && rango !== 'Administrador') id = 'resumen';
+    if(rango === 'Recreador' && (id === 'resumen' || id === 'administracion')) id = 'boletas-list';
     if(rango !== 'Recreador' && rango !== 'Administrador' && id === 'administracion') id = 'resumen';
 
     prepararSeccionResumen();
@@ -3261,8 +3350,12 @@ function showSection(id) {
     if(nav) nav.classList.add('active');
     prepararEditorComunicadoParaSeccion(id);
 
-    if(id === 'administracion') {
-        inicializarSeccionesAdminPlegables();
+    if(id === 'atajos') mostrarTarjetasAtajos();
+    if(id === 'administracion' || id === 'atajos') {
+        if(id === 'administracion') {
+            inicializarSeccionesAdminPlegables();
+            renderAtajosAdmin();
+        }
         listenCatalogoBoletasVirtuales();
         cargarGaleriaPublica(true);
         cargarConfiguracionPaginaPublica(true);
@@ -3378,7 +3471,7 @@ function renderBoletas() {
     const esAdmin = (r === "Administrador"), esCGeneral = (r === "Coordinador General"), esCoordinador = (r === "Coordinador"), esRecreador = (r === "Recreador");
     
     const filterCol = document.getElementById('filter-color').value;
-    const filterEst = document.getElementById('filter-estado').value;
+    const filterEst = 'Todos';
     const encabezado = document.getElementById('lista-boletas-head-row');
 
     if(esRecreador) {
@@ -3387,8 +3480,7 @@ function renderBoletas() {
                 <th>N° Boleta</th>
                 <th>Comprador</th>
                 <th>WhatsApp</th>
-                <th>Estado</th>
-                <th>Fecha</th>`;
+                <th>Estado</th>`;
         }
 
         const boletasPropias = allBoletas.filter(boleta => boleta.vendedor === email);
@@ -3411,7 +3503,6 @@ function renderBoletas() {
             const contactoWhatsapp = crearControlAvisoWhatsappBoleta(boleta);
             const estado = activa ? "Activa" : "Pendiente";
             const colorEstado = activa ? "var(--success-text)" : "var(--warning-text)";
-            const fecha = convertirFechaFirestore(boleta.creado)?.toLocaleDateString() || "---";
 
             htmlBoletasPropias += `
                 <tr>
@@ -3419,7 +3510,6 @@ function renderBoletas() {
                     <td style="font-weight:800; color:var(--text-main);">${comprador}</td>
                     <td><span class="ticket-list-contact">${contactoWhatsapp}</span></td>
                     <td style="font-weight:900; color:${colorEstado};">${estado}</td>
-                    <td style="font-size:0.55rem;">${escaparHTML(fecha)}</td>
                 </tr>`;
         });
 
@@ -3427,7 +3517,7 @@ function renderBoletas() {
             const mensaje = boletasPropias.length
                 ? "No tienes boletas con el estado seleccionado."
                 : "Todavía no tienes boletas registradas.";
-            htmlBoletasPropias = `<tr><td colspan="5" style="padding:24px; color:var(--text-muted); font-weight:800;">${mensaje}</td></tr>`;
+            htmlBoletasPropias = `<tr><td colspan="4" style="padding:24px; color:var(--text-muted); font-weight:800;">${mensaje}</td></tr>`;
         }
 
         document.getElementById('lista-boletas-body').innerHTML = htmlBoletasPropias;
@@ -3446,7 +3536,6 @@ function renderBoletas() {
             <th>Recreador</th>
             <th>Entregadas</th>
             <th>Vendidas</th>
-            <th>Fecha</th>
             <th>Acción</th>`;
     }
 
@@ -3520,7 +3609,6 @@ function renderBoletas() {
         const nombreEvento = codificarDatoEvento(data.emailVendedor);
         const colorTextoSeguro = escaparHTML(data.color);
         const colorVisualSeguro = obtenerColorVisualEquipo(data.color);
-        const fechaVentaSegura = escaparHTML(data.fechaVenta);
 
         const accionHtml = (esAdmin) 
             ? `<td><button class="btn-status btn-delete" style="padding: 4px 8px; font-size: 0.5rem;" onclick="eliminarTodosRegistrosRecreador(decodeURIComponent('${nombreEvento}'))"><i class="fa-solid fa-trash"></i></button></td>`
@@ -3535,13 +3623,12 @@ function renderBoletas() {
                 </td>
                 <td style="font-weight:800; color:#6366f1;">${data.entregadas}</td>
                 <td><b>${data.total}</b> (A:${data.activas} | P:${data.pendientes})</td>
-                <td style="font-size:0.55rem;">${fechaVentaSegura}</td>
                 ${accionHtml}
             </tr>`;
     }
 
     document.getElementById('lista-boletas-body').innerHTML = htmlBoletas;
-    if(document.getElementById('conteo-boletas-total')) document.getElementById('conteo-boletas-total').innerText = "Recreadores activos: " + (index - 1);
+    if(document.getElementById('conteo-boletas-total')) document.getElementById('conteo-boletas-total').innerText = "Total boletas: " + contadorTotal + " · Recreadores: " + (index - 1);
     actualizarListaEntregadasVisual(setBoletasVendidasGlobal);
     
     if(esAdmin || esCGeneral || esCoordinador) {
@@ -4670,10 +4757,19 @@ async function publicarComunicado() {
 }
 
 
+function abrirFormularioVenta() {
+    if(!auth.currentUser || !currentUserData || obtenerRangoActual() !== "Recreador") return;
+    const nombre = obtenerNombreCompletoUsuario(currentUserData, "");
+    if(!nombre || !String(currentUserData.nombre || "").trim() || !String(currentUserData.apellido || "").trim()) return notify("Completa tu perfil antes de registrar una venta.");
+    document.getElementById('ins-rec-nombre-visible').textContent = nombre;
+    document.getElementById('dialog-venta').showModal();
+}
+
 async function inscribirBoleta() {
     if(ventaEnCurso) return;
     if(!auth.currentUser || !currentUserData) return notify("⚠️ Inicia sesión para registrar ventas");
-    const r = document.getElementById('ins-rec-nom').value.trim();
+    if(obtenerRangoActual() !== "Recreador") return notify("No tienes permiso para registrar ventas.");
+    const r = obtenerNombreCompletoUsuario(currentUserData, "").trim();
     const n = document.getElementById('ins-n-boleta').value.trim();
     const c = document.getElementById('ins-com-nom').value.trim();
     const t = document.getElementById('ins-com-tel').value.trim();
@@ -4698,7 +4794,8 @@ async function inscribirBoleta() {
             transaction.set(boletaRef, datosBoleta);
             transaction.set(consultaRef, datosConsulta);
         });
-        document.getElementById('ins-rec-nom').value = ""; document.getElementById('ins-n-boleta').value = ""; document.getElementById('ins-com-nom').value = ""; document.getElementById('ins-com-tel').value = "";
+        document.getElementById('ins-n-boleta').value = ""; document.getElementById('ins-com-nom').value = ""; document.getElementById('ins-com-tel').value = "";
+        document.getElementById('dialog-venta').close();
         notify("✅ Registrada");
     } catch(error) {
         if(String(error?.code || "").includes("permission-denied")) {
@@ -7582,7 +7679,7 @@ async function exportarPersonalExcel() {
 async function exportarVentasExcel() {
     try {
         await cargarBibliotecaExcel();
-        const filterCol = document.getElementById('filter-color').value, filterEst = document.getElementById('filter-estado').value;
+        const filterCol = document.getElementById('filter-color').value, filterEst = 'Todos';
         const rows = [["ITEM", "BOLETA", "EQUIPO", "RECREADOR", "COMPRADOR", "WHATSAPP", "ESTADO", "FECHA"]];
         
         const mapaColores = {}; 
@@ -8487,3 +8584,245 @@ async function exportarPagosExcel() {
 // Si no se pudo cargar Firebase o este archivo, el HTML ofrece recargar.
 window.logisticaAplicacionLista = true;
 document.getElementById("app-inicio-aviso").hidden = true;
+
+// Aviso de imagen para el personal autenticado.
+let unsubscribeAvisoImagen = [];
+let avisosImagen = new Map();
+let avisoImagenEditando = null;
+let imagenAvisoPreparada = "";
+let temporizadorAvisoImagen = null;
+let avisoImagenPuedeCerrar = false;
+let claveAvisoAbierto = "";
+let secuenciaImagenAviso = 0;
+const avisosCerradosEnEstaCarga = new Set();
+
+function referenciaAvisoImagen(id) {
+    return id === "anterior"
+        ? db.collection("configuracion").doc("aviso_imagen")
+        : db.collection("avisos_imagen").doc(id);
+}
+
+function listenAvisoImagen() {
+    if(unsubscribeAvisoImagen.length || !auth.currentUser || !currentUserData) return;
+    const consulta = esAdministradorActual()
+        ? db.collection("avisos_imagen")
+        : db.collection("avisos_imagen").where("activo", "==", true);
+    const actualizar = () => {
+        if(esAdministradorActual()) renderListaAvisosImagen();
+        else mostrarSiguienteAvisoImagen();
+    };
+    const errorLectura = error => {
+        const estado = document.getElementById("aviso-imagen-estado");
+        if(estado) estado.textContent = "No se pudieron cargar los avisos. Revisa las reglas de Firebase.";
+        console.warn("No se pudieron leer los avisos", error.code);
+    };
+    unsubscribeAvisoImagen.push(consulta.onSnapshot(snapshot => {
+        const anteriores = new Map(avisosImagen);
+        avisosImagen.clear();
+        if(anteriores.has("anterior")) avisosImagen.set("anterior", anteriores.get("anterior"));
+        snapshot.forEach(doc => avisosImagen.set(doc.id, {...doc.data(), id: doc.id}));
+        actualizar();
+    }, errorLectura));
+    // Mantiene accesible el aviso publicado con la versión anterior.
+    unsubscribeAvisoImagen.push(referenciaAvisoImagen("anterior").onSnapshot(doc => {
+        if(doc.exists && doc.data().imagen) avisosImagen.set("anterior", {...doc.data(), id: "anterior"});
+        else avisosImagen.delete("anterior");
+        actualizar();
+    }, errorLectura));
+}
+
+function avisosImagenOrdenados() {
+    return [...avisosImagen.values()].sort((a, b) => (b.version || 0) - (a.version || 0));
+}
+
+function mostrarSiguienteAvisoImagen() {
+    const dialogo = document.getElementById("dialog-aviso-imagen");
+    if(!dialogo || dialogo.open || !auth.currentUser || !currentUserData || esAdministradorActual()) return;
+    const siguiente = avisosImagenOrdenados().find(aviso =>
+        aviso.activo && /^data:image\/(jpeg|png|webp);base64,/.test(aviso.imagen || "")
+        && !avisosCerradosEnEstaCarga.has(aviso.id + ":" + aviso.version));
+    if(siguiente) mostrarDialogoAvisoImagen(siguiente, siguiente.id + ":" + siguiente.version);
+}
+
+function mostrarDialogoAvisoImagen(aviso, clave = "") {
+    const dialogo = document.getElementById("dialog-aviso-imagen");
+    if(!dialogo || !aviso?.imagen) return;
+    clearInterval(temporizadorAvisoImagen);
+    claveAvisoAbierto = clave;
+    document.getElementById("aviso-imagen-dialog-titulo").textContent = aviso.titulo || "Comunicado";
+    const img = document.getElementById("aviso-imagen-grande");
+    img.src = aviso.imagen;
+    img.alt = aviso.titulo || "Imagen del comunicado";
+    const cerrar = document.getElementById("aviso-imagen-cerrar");
+    const cuenta = document.getElementById("aviso-imagen-cuenta");
+    avisoImagenPuedeCerrar = false;
+    cerrar.disabled = true;
+    cuenta.textContent = "Cerrar en 5 s";
+    if(!dialogo.open) dialogo.showModal();
+    dialogo.oncancel = evento => { evento.preventDefault(); cerrarAvisoImagen(); };
+    const fin = Date.now() + 5000;
+    temporizadorAvisoImagen = setInterval(() => {
+        const segundos = Math.max(0, Math.ceil((fin - Date.now()) / 1000));
+        cuenta.textContent = segundos ? "Cerrar en " + segundos + " s" : "Puedes cerrar";
+        if(!segundos) {
+            clearInterval(temporizadorAvisoImagen);
+            temporizadorAvisoImagen = null;
+            avisoImagenPuedeCerrar = true;
+            cerrar.disabled = false;
+        }
+    }, 200);
+}
+
+function cerrarAvisoImagen(forzar = false) {
+    if(!forzar && !avisoImagenPuedeCerrar) return;
+    const eraPublicado = Boolean(claveAvisoAbierto);
+    if(eraPublicado && !forzar) avisosCerradosEnEstaCarga.add(claveAvisoAbierto);
+    clearInterval(temporizadorAvisoImagen);
+    temporizadorAvisoImagen = null;
+    claveAvisoAbierto = "";
+    avisoImagenPuedeCerrar = false;
+    const dialogo = document.getElementById("dialog-aviso-imagen");
+    if(dialogo?.open) dialogo.close();
+    document.getElementById("aviso-imagen-grande")?.removeAttribute("src");
+    if(eraPublicado && !forzar) setTimeout(mostrarSiguienteAvisoImagen, 0);
+}
+
+function detenerAvisoImagen() {
+    unsubscribeAvisoImagen.forEach(fn => fn());
+    unsubscribeAvisoImagen = [];
+    avisosImagen.clear();
+    avisoImagenEditando = null;
+    imagenAvisoPreparada = "";
+    secuenciaImagenAviso++;
+    cerrarAvisoImagen(true);
+}
+
+function renderListaAvisosImagen() {
+    const lista = document.getElementById("lista-avisos-imagen");
+    const estado = document.getElementById("aviso-imagen-estado");
+    if(!lista || !esAdministradorActual()) return;
+    lista.replaceChildren();
+    const avisos = avisosImagenOrdenados();
+    if(estado) estado.textContent = avisos.length + " aviso(s) guardado(s).";
+    if(!avisos.length) {
+        const vacio = document.createElement("small");
+        vacio.textContent = "Todavía no hay avisos publicados.";
+        lista.append(vacio);
+    }
+    avisos.forEach(aviso => {
+        const fila = document.createElement("div");
+        fila.className = "aviso-imagen-fila";
+        const imagen = document.createElement("img");
+        imagen.src = aviso.imagen;
+        imagen.alt = "";
+        const nombre = document.createElement("strong");
+        nombre.textContent = (aviso.titulo || "Comunicado") + (aviso.activo ? "" : " · Inactivo");
+        const editar = document.createElement("button");
+        editar.type = "button";
+        editar.className = "btn-mini";
+        editar.textContent = "Editar";
+        editar.onclick = () => editarAvisoImagen(aviso.id);
+        const borrar = document.createElement("button");
+        borrar.type = "button";
+        borrar.className = "btn-mini";
+        borrar.textContent = "Borrar";
+        borrar.onclick = () => borrarAvisoImagen(aviso.id);
+        fila.append(imagen, nombre, editar, borrar);
+        lista.append(fila);
+    });
+}
+
+function cancelarEdicionAvisoImagen() {
+    avisoImagenEditando = null;
+    imagenAvisoPreparada = "";
+    secuenciaImagenAviso++;
+    document.getElementById("aviso-imagen-archivo").value = "";
+    document.getElementById("aviso-imagen-titulo").value = "";
+    const preview = document.getElementById("aviso-imagen-preview");
+    preview.hidden = true;
+    preview.removeAttribute("src");
+    document.getElementById("aviso-imagen-publicar").textContent = "Publicar aviso";
+}
+
+function editarAvisoImagen(id) {
+    if(!esAdministradorActual()) return;
+    const aviso = avisosImagen.get(id);
+    if(!aviso) return;
+    cancelarEdicionAvisoImagen();
+    avisoImagenEditando = id;
+    document.getElementById("aviso-imagen-titulo").value = aviso.titulo || "";
+    const preview = document.getElementById("aviso-imagen-preview");
+    preview.src = aviso.imagen;
+    preview.hidden = false;
+    document.getElementById("aviso-imagen-publicar").textContent = "Guardar cambios";
+    document.getElementById("admin-aviso-imagen").scrollIntoView({behavior: "smooth", block: "start"});
+}
+
+async function borrarAvisoImagen(id) {
+    if(!esAdministradorActual() || !auth.currentUser || !avisosImagen.has(id)) return;
+    if(!confirm("¿Borrar este aviso de forma permanente?")) return;
+    try {
+        await referenciaAvisoImagen(id).delete();
+        if(avisoImagenEditando === id) cancelarEdicionAvisoImagen();
+        notify("Aviso borrado.");
+    } catch(error) { manejarError(error, "No se pudo borrar el aviso"); }
+}
+
+async function prepararImagenAviso(archivo) {
+    if(!esAdministradorActual() || !archivo) return;
+    const turno = ++secuenciaImagenAviso;
+    imagenAvisoPreparada = "";
+    const preview = document.getElementById("aviso-imagen-preview");
+    preview.hidden = true;
+    if(!["image/jpeg","image/png","image/webp"].includes(archivo.type) || archivo.size > MAXIMO_BYTES_ARCHIVO_IMAGEN) {
+        return notify("Selecciona una imagen JPG, PNG o WEBP de hasta 50 MB.");
+    }
+    try {
+        const imagen = await cargarImagenDesdeArchivo(archivo);
+        let lado = 1600, resultado = "";
+        for(let intento = 0; intento < 8; intento++) {
+            const escala = Math.min(1, lado / Math.max(imagen.width, imagen.height));
+            const canvas = document.createElement("canvas");
+            canvas.width = Math.max(1, Math.round(imagen.width * escala));
+            canvas.height = Math.max(1, Math.round(imagen.height * escala));
+            const ctx = canvas.getContext("2d");
+            ctx.fillStyle = "#fff";
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(imagen, 0, 0, canvas.width, canvas.height);
+            resultado = canvas.toDataURL("image/jpeg", Math.max(.55, .9 - intento * .05));
+            if(resultado.length <= 700000) break;
+            lado = Math.round(lado * .82);
+        }
+        if(turno !== secuenciaImagenAviso) return;
+        if(!resultado || resultado.length > 700000) throw new Error("No se pudo reducir la imagen.");
+        imagenAvisoPreparada = resultado;
+        preview.src = resultado;
+        preview.hidden = false;
+    } catch(error) { manejarError(error, "No se pudo preparar la imagen"); }
+}
+
+function previsualizarAvisoImagen() {
+    if(!esAdministradorActual()) return;
+    const imagen = imagenAvisoPreparada || avisosImagen.get(avisoImagenEditando)?.imagen;
+    if(!imagen) return notify("Selecciona una imagen primero.");
+    mostrarDialogoAvisoImagen({imagen, titulo: document.getElementById("aviso-imagen-titulo").value.trim() || "Comunicado"});
+}
+
+async function publicarAvisoImagen() {
+    if(!esAdministradorActual() || !auth.currentUser) return;
+    const anterior = avisosImagen.get(avisoImagenEditando);
+    const imagen = imagenAvisoPreparada || anterior?.imagen;
+    const titulo = document.getElementById("aviso-imagen-titulo").value.trim() || "Comunicado";
+    if(!imagen) return notify("Selecciona una imagen primero.");
+    const liberar = bloquearBotonActual("Guardando…");
+    try {
+        const ref = avisoImagenEditando ? referenciaAvisoImagen(avisoImagenEditando) : db.collection("avisos_imagen").doc();
+        await ref.set({
+            imagen, titulo, activo: true, version: Date.now(),
+            actualizado: fechaServidor(), actualizadoPor: auth.currentUser.email
+        });
+        cancelarEdicionAvisoImagen();
+        notify("Aviso guardado.");
+    } catch(error) { manejarError(error, "No se pudo guardar el aviso"); }
+    finally { liberar(); }
+}

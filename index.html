@@ -64,7 +64,7 @@
     <script defer src="vendor/firebase/firebase-firestore.js"></script>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;700;800&display=swap">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <link rel="stylesheet" href="style.css?v=3.16.6">
+    <link rel="stylesheet" href="style.css?v=3.17.1-atajos-directos">
 </head>
 <body>
     <div id="toast-container"></div>
@@ -439,10 +439,9 @@
                 <button onclick="showSection('comunicados')" class="nav-item" id="nav-comunicados"><i class="fa-solid fa-house"></i> INICIO</button>
                 <button onclick="showSection('eventos')" class="nav-item" id="nav-eventos"><i class="fa-solid fa-calendar-check"></i> EVENTOS</button>
                 <button onclick="showSection('resumen')" class="nav-item" id="nav-resumen" style="display:none;"><i class="fa-solid fa-chart-pie"></i> RESUMEN</button>
-                <button onclick="showSection('boletas-ins')" class="nav-item" id="nav-boletas-ins" style="display:none;"><i class="fa-solid fa-ticket"></i> VENTA</button>
                 <button onclick="showSection('boletas-list')" class="nav-item" id="nav-boletas-list"><i class="fa-solid fa-list-ul"></i> LISTA</button>
-                <button onclick="showSection('perfil')" class="nav-item" id="nav-perfil"><i class="fa-solid fa-user"></i> PERFIL</button>
                 <button onclick="showSection('usuarios-adm')" class="nav-item" id="nav-usuarios-adm" style="display:none;"><i class="fa-solid fa-users"></i> PERSONAL</button>
+                <button onclick="showSection('atajos')" class="nav-item" id="nav-atajos" style="display:none;"><i class="fa-solid fa-bolt"></i> ATAJOS</button>
                 <button onclick="showSection('administracion')" class="nav-item" id="nav-administracion" style="display:none;"><i class="fa-solid fa-gear"></i> ADMIN</button>
             </nav>
             <div class="content-scroll">
@@ -542,17 +541,21 @@
                     <div id="resumen-admin-grid" class="grid-admin"></div>
                 </section>
 
-                <section id="sec-boletas-ins" class="section-content">
-                    <div class="form-group">
-                        <input type="text" id="ins-rec-nom" placeholder="Nombre y Apellido del Recreador">
-                        <input type="text" id="ins-n-boleta" placeholder="Número de Boleta">
-                        <input type="text" id="ins-com-nom" placeholder="Nombre y Apellido del Comprador">
-                        <input type="tel" id="ins-com-tel" placeholder="WhatsApp Comprador">
-                        <button class="btn-primary" onclick="inscribirBoleta()">REGISTRAR VENTA</button>
-                    </div>
-                </section>
-
                 <section id="sec-boletas-list" class="section-content">
+                    <div id="panel-boletas-entregadas" class="lista-entregadas-compacta" style="display:none;">
+                        <label for="input-boleta-entregada">Boletas entregadas en físico</label>
+                        <div class="lista-entrada-fisica">
+                            <input type="text" id="input-boleta-entregada" inputmode="numeric" maxlength="3" placeholder="N° boleta">
+                            <button type="button" class="btn-mini btn-add" onclick="registrarBoletaEntregada()" aria-label="Registrar boleta física"><i class="fa-solid fa-plus"></i></button>
+                        </div>
+                        <div id="lista-entregadas-tags" class="teams-flex-container"></div>
+                    </div>
+                    <div class="lista-acciones" id="lista-acciones">
+                        <button type="button" id="btn-abrir-venta" class="btn-flotante-pago lista-boton-venta" onclick="abrirFormularioVenta()" hidden><i class="fa-solid fa-ticket"></i> VENTA</button>
+                        <button type="button" id="btn-flotante-pago" class="btn-flotante-pago" onclick="gestionarEnlacePago()">
+                            <i class="fa-solid fa-money-check-dollar"></i> PAGAR BOLETAS
+                        </button>
+                    </div>
                     <div id="container-buscador-global" class="form-group" style="display: none; margin-bottom: 20px; border: 1px solid var(--accent); padding: 15px; border-radius: 20px; background: rgba(0, 240, 255, 0.05);">
                         <p class="label-hint" style="text-align: center; color: var(--accent); font-weight: 900;">BUSCADOR GLOBAL DE BOLETA (PREMIOS)</p>
                         <div class="inline-action-row" style="display: flex; gap: 8px; justify-content: center;">
@@ -562,23 +565,9 @@
                         <div id="resultado-busqueda-boleta" style="margin-top: 10px; display: none;"></div>
                     </div>
 
-                    <div id="panel-boletas-entregadas" class="form-group" style="margin-bottom: 20px; border: 1px solid rgba(0,240,255,0.2); padding: 15px; border-radius: 20px; background: rgba(30, 41, 59, 0.5);">
-                        <p class="label-hint" style="text-align: center;">REGISTRAR BOLETAS ENTREGADAS (FÍSICAS)</p>
-                        <div class="inline-action-row" style="display: flex; gap: 8px; justify-content: center;">
-                            <input type="text" id="input-boleta-entregada" placeholder="N° Boleta" style="flex-grow: 1;">
-                            <button class="btn-mini btn-add" style="width: max-content;" onclick="registrarBoletaEntregada()"><i class="fa-solid fa-plus"></i></button>
-                        </div>
-                        <div id="lista-entregadas-tags" class="teams-flex-container" style="margin-top: 10px;"></div>
-                    </div>
-
                     <div class="filter-bar">
                         <select id="filter-color" onchange="renderBoletas()" class="dynamic-colors" style="display:none;">
                             <option value="Todos">Todos los Equipos</option>
-                        </select>
-                        <select id="filter-estado" onchange="renderBoletas()">
-                            <option value="Todos">Todos los Estados</option>
-                            <option value="Activa">Activa</option>
-                            <option value="Pendiente">Pendiente</option>
                         </select>
                     </div>
 
@@ -593,7 +582,6 @@
                                     <th>Recreador</th>
                                     <th>Entregadas</th>
                                     <th>Vendidas</th>
-                                    <th>Fecha</th>
                                     <th>Acción</th>
                                 </tr>
                             </thead>
@@ -601,12 +589,7 @@
                         </table>
                     </div>
                     
-                    <div class="list-footer-actions" style="display: flex; justify-content: space-between; align-items: center; margin-top: 15px; padding-bottom: 5px;">
-                        <div id="conteo-boletas-total" class="total-count-display" style="margin-top: 0; padding-right: 0;">Total registros: 0</div>
-                        <button id="btn-flotante-pago" class="btn-flotante-pago" onclick="gestionarEnlacePago()">
-                            <i class="fa-solid fa-money-check-dollar"></i> PAGAR BOLETAS
-                        </button>
-                    </div>
+                    <div id="conteo-boletas-total" class="total-count-display lista-total">Total boletas: 0</div>
 
                     <div id="lista-info-pagos" class="lista-payment-card">
                         <p class="lista-payment-title"><i class="fa-solid fa-key"></i> ÚNICA LLAVE PARA PAGOS</p>
@@ -626,6 +609,33 @@
                         <p id="lista-contacto-pago-aviso" class="lista-payment-notice" style="display:none;"></p>
                     </div>
                 </section>
+
+                <dialog id="dialog-venta" class="lista-dialog-venta" aria-labelledby="titulo-dialog-venta">
+                    <form class="venta-formulario" onsubmit="event.preventDefault(); inscribirBoleta()">
+                        <div class="lista-dialog-cabecera">
+                            <span class="venta-icono" aria-hidden="true"><i class="fa-solid fa-ticket"></i></span>
+                            <h3 id="titulo-dialog-venta">Registrar venta</h3>
+                            <button type="button" class="venta-cerrar" onclick="document.getElementById('dialog-venta').close()" aria-label="Cerrar">✕</button>
+                        </div>
+                        <div class="venta-usuario"><span>Recreador</span><strong id="ins-rec-nombre-visible"></strong></div>
+                        <div class="venta-campo">
+                            <label for="ins-n-boleta">Número de boleta</label>
+                            <input type="text" id="ins-n-boleta" inputmode="numeric" maxlength="3" required placeholder="Ej. 025">
+                        </div>
+                        <div class="venta-campo">
+                            <label for="ins-com-nom">Nombre y apellido del comprador</label>
+                            <input type="text" id="ins-com-nom" maxlength="160" required placeholder="Nombre completo">
+                        </div>
+                        <div class="venta-campo">
+                            <label for="ins-com-tel">WhatsApp del comprador</label>
+                            <input type="tel" id="ins-com-tel" inputmode="numeric" maxlength="10" required placeholder="10 dígitos">
+                        </div>
+                        <div class="venta-acciones">
+                            <button type="button" class="btn-mini" onclick="document.getElementById('dialog-venta').close()">Cancelar</button>
+                            <button type="submit" class="btn-primary"><i class="fa-solid fa-check"></i> Registrar venta</button>
+                        </div>
+                    </form>
+                </dialog>
 
                 <section id="sec-perfil" class="section-content">
                     <div class="id-card-mini">
@@ -691,7 +701,25 @@
                     <div id="conteo-personal-total" class="total-count-display">Total personal: 0</div>
                 </section>
 
+                <section id="sec-atajos" class="section-content">
+                    <div class="admin-atajos">
+                        <h3><i class="fa-solid fa-bolt" aria-hidden="true"></i> Atajos</h3>
+                        <p>Acceso rápido a tus herramientas de Administración.</p>
+                        
+                        <button type="button" class="btn-mini" onclick="showSection('administracion')">Configurar en Administración</button>
+                    </div>
+                    <div id="atajos-herramientas" class="grid-admin"></div>
+                </section>
                 <section id="sec-administracion" class="section-content">
+                    <div class="admin-atajos" id="admin-atajos">
+                        <h3><i class="fa-solid fa-bolt" aria-hidden="true"></i> Configurar atajos</h3>
+                        <p>Los atajos seleccionados aparecerán en la sección Atajos del menú.</p>
+                        <details>
+                            <summary>Elegir atajos</summary>
+                            <p>Marca las secciones que quieres tener a mano.</p>
+                            <div id="admin-atajos-opciones" class="admin-atajos-opciones"></div>
+                        </details>
+                    </div>
                     <div class="grid-admin">
                         
                         <div id="admin-summary-general-card" class="admin-card full-width" style="background: rgba(16, 185, 129, 0.05); border-color: rgba(16, 185, 129, 0.3);">
@@ -781,6 +809,23 @@
                             <label class="admin-draw-published"><input id="admin-winning-published" type="checkbox"> Mostrar el resultado a los compradores</label>
                             <button class="btn-primary" type="button" onclick="guardarResultadoSorteo()"><i class="fa-solid fa-floppy-disk"></i> GUARDAR Y ACTUALIZAR RESULTADO</button>
                             <small id="admin-winning-status" class="admin-public-config-status">El resultado aún no se ha cargado.</small>
+                        </div>
+
+                        <div id="admin-aviso-imagen" class="admin-card full-width aviso-imagen-admin">
+                            <h3><i class="fa-solid fa-image"></i> Avisos con imagen</h3>
+                            <p>Publica varios avisos para el personal. Se muestran uno tras otro al recargar; cada uno se cierra después de 5 segundos.</p>
+                            <label for="aviso-imagen-archivo">Seleccionar imagen (JPG, PNG o WEBP)</label>
+                            <input id="aviso-imagen-archivo" type="file" accept="image/jpeg,image/png,image/webp" onchange="prepararImagenAviso(this.files[0])">
+                            <label for="aviso-imagen-titulo">Título del aviso</label>
+                            <input id="aviso-imagen-titulo" maxlength="100" placeholder="Ej. Comunicado importante">
+                            <img id="aviso-imagen-preview" alt="Vista previa del aviso" hidden>
+                            <div class="aviso-admin-acciones">
+                                <button type="button" class="btn-primary" id="aviso-imagen-publicar" onclick="publicarAvisoImagen()">Publicar aviso</button>
+                                <button type="button" class="btn-mini" onclick="previsualizarAvisoImagen()">Vista previa</button>
+                                <button type="button" class="btn-mini" onclick="cancelarEdicionAvisoImagen()">Nuevo / cancelar edición</button>
+                            </div>
+                            <small id="aviso-imagen-estado" role="status">Cargando estado…</small>
+                            <div id="lista-avisos-imagen" class="lista-avisos-imagen" aria-label="Avisos publicados"></div>
                         </div>
 
                         <div id="admin-floating-announcement" class="admin-card full-width floating-admin-card">
@@ -1121,6 +1166,14 @@
             <button onclick="handleLogout()" class="btn-logout">CERRAR SESIÓN</button>
         </div>
     </div>
+    <dialog id="dialog-aviso-imagen" class="aviso-imagen-dialog" aria-labelledby="aviso-imagen-dialog-titulo">
+        <div class="aviso-imagen-barra">
+            <strong id="aviso-imagen-dialog-titulo">Comunicado</strong>
+            <span id="aviso-imagen-cuenta" role="status" aria-live="polite"></span>
+            <button type="button" id="aviso-imagen-cerrar" aria-label="Cerrar aviso" onclick="cerrarAvisoImagen()">✕</button>
+        </div>
+        <img id="aviso-imagen-grande" alt="Imagen del comunicado">
+    </dialog>
     <aside id="app-inicio-aviso" role="status" hidden>
         <strong>No se pudo abrir la página todavía.</strong>
         <span>Comprueba tu conexión y vuelve a cargarla.</span>
@@ -1133,6 +1186,6 @@
             document.addEventListener("DOMContentLoaded", comprobar, { once:true });
         })();
     </script>
-    <script defer src="script.js?v=3.16.6"></script>
+    <script defer src="script.js?v=3.17.1-atajos-directos"></script>
 </body>
 </html>
